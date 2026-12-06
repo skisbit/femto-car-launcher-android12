@@ -11,22 +11,21 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
+import java.lang.reflect.Modifier
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
 class DisplayPreferencesTest {
     // The displayDataStore delegate is a process-wide singleton bound to the
     // first Application's filesDir, while Robolectric hands each test method a
     // fresh Application. Every test below therefore resets the store itself
     // (resetAllKeys(), directly or via mutateAllAwayFromDefault()) rather than
     // relying on test order, so the persisted file and the singleton never
-    // disagree across tests. DrawerPreferencesTest hits the same constraint but
-    // copes differently, keeping every round-trip step in a single test method.
+    // disagree across tests. DrawerPreferencesTest hits the same constraint and
+    // clears its raw store instead, as that store has no reset of its own.
     @Test
     fun `an empty store reads the defaults and removing every key restores them`() =
         runTest {
@@ -133,6 +132,7 @@ class DisplayPreferencesTest {
             val settings = store.settings.first()
             assertEquals("AIzaTESTKEY", settings.googleMapsApiKey)
             assertEquals("test-map-id-01", settings.googleMapsMapId)
+            assertEquals(GoogleMapsRendering.VECTOR, settings.googleMapsRendering)
             assertEquals(GoogleMapType.HYBRID, settings.googleMapsMapType)
             assertTrue(settings.googleMapsTraffic)
         }
@@ -330,13 +330,22 @@ class DisplayPreferencesTest {
         runTest {
             val context = ApplicationProvider.getApplicationContext<Context>()
             val store = DisplayPreferences(context)
-            store.mutateAllAwayFromDefault()
+            val mutated = store.mutateAllAwayFromDefault()
 
             val persistedKeys = context.displayDataStore.data
                 .first()
                 .asMap()
                 .keys
             assertEquals(DisplayPreferences.ALL_KEYS, persistedKeys)
+            // Every field read back away from its default: a setter that stores
+            // nothing, or under a key no field reads, leaves its field at the default.
+            val fieldsAtDefault =
+                DisplaySettings::class.java.declaredFields
+                    .filterNot { it.isSynthetic || Modifier.isStatic(it.modifiers) }
+                    .onEach { it.isAccessible = true }
+                    .filter { it.get(mutated) == it.get(DisplaySettings.Default) }
+                    .map { it.name }
+            assertEquals(emptyList(), fieldsAtDefault)
         }
 
     // The settings checklist with every row ticked removes every section's keys

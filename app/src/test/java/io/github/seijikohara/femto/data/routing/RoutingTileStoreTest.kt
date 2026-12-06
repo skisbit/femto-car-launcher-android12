@@ -1,15 +1,18 @@
 package io.github.seijikohara.femto.data.routing
 
+import io.github.seijikohara.femto.data.common.HttpClients
 import io.github.seijikohara.femto.data.common.download.FREE_SPACE_MARGIN_BYTES
 import io.github.seijikohara.femto.data.common.download.ProbeResult
 import io.github.seijikohara.femto.data.common.download.RemoteFile
 import io.github.seijikohara.femto.data.common.download.RemoteFileApi
 import io.github.seijikohara.femto.data.common.download.RemoteFileFeed
 import io.github.seijikohara.femto.data.common.download.TransferResult
-import io.github.seijikohara.femto.data.common.download.downloadHttpClient
 import io.github.seijikohara.femto.testfixtures.FakeDownloadStop
 import io.github.seijikohara.femto.testfixtures.FakeRemoteFileFeed
+import io.github.seijikohara.femto.testfixtures.TEST_EPOCH_MS
+import io.github.seijikohara.femto.testfixtures.TEST_USER_AGENT
 import io.github.seijikohara.femto.testfixtures.digitBytes
+import io.github.seijikohara.femto.testfixtures.loopbackUrl
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -23,8 +26,6 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
-import org.junit.After
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -45,21 +46,12 @@ class RoutingTileStoreTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private lateinit var server: MockWebServer
+    @get:Rule
+    val server = MockWebServer()
 
     private var now = START_EPOCH_MS
 
     private var freeBytes = PLENTY_OF_SPACE_BYTES
-
-    @Before
-    fun setUp() {
-        server = MockWebServer().apply { start() }
-    }
-
-    @After
-    fun tearDown() {
-        server.shutdown()
-    }
 
     // --- fetch ----------------------------------------------------------------
 
@@ -78,7 +70,7 @@ class RoutingTileStoreTest {
             val requests = List(2) { server.takeRequest() }
             assertEquals(listOf("HEAD", "GET"), requests.map { it.method })
             assertEquals(listOf("/$TILE.rd5", "/$TILE.rd5"), requests.map { it.path })
-            assertEquals(List(2) { USER_AGENT }, requests.map { it.getHeader("User-Agent") })
+            assertEquals(List(2) { TEST_USER_AGENT }, requests.map { it.getHeader("User-Agent") })
         }
 
     @Test
@@ -685,7 +677,7 @@ class RoutingTileStoreTest {
             clock = { now },
         )
 
-    private fun transport(): RemoteFileApi = RemoteFileApi(downloadHttpClient(), USER_AGENT, hostPrefix())
+    private fun transport(): RemoteFileApi = RemoteFileApi(HttpClients.download, TEST_USER_AGENT, hostPrefix())
 
     // The real transport, cancelled from its first progress report, which comes once a full step is on disk.
     private fun cancellingOnFirstProgress(cancel: () -> Unit): RemoteFileFeed =
@@ -713,7 +705,7 @@ class RoutingTileStoreTest {
             }
         }
 
-    private fun hostPrefix(): String = server.url("/").toString()
+    private fun hostPrefix(): String = server.loopbackUrl("/")
 
     private suspend fun TestScope.installed(): RoutingTileStore {
         server.enqueue(headResponse(TILE_BYTES.size))
@@ -774,12 +766,11 @@ class RoutingTileStoreTest {
     private companion object {
         const val TILE = "E130_N30"
         const val OTHER_TILE = "E160_N30"
-        const val USER_AGENT = "FemtoCarLauncher/test (+https://example.test)"
         const val ETAG = "\"6b023f45-a\""
         const val NEW_ETAG = "\"6b0b79c5-a\""
         const val MODIFIED_HEADER = "Sun, 22 Nov 2026 01:03:01 GMT"
         val MODIFIED_EPOCH_MS = Instant.parse("2026-11-22T01:03:01Z").toEpochMilli()
-        val START_EPOCH_MS = Instant.parse("2026-11-22T09:00:00Z").toEpochMilli()
+        const val START_EPOCH_MS = TEST_EPOCH_MS
         val TILE_BYTES = "0123456789".toByteArray()
         val NEW_BYTES = "abcdefghij".toByteArray()
         val LARGER_BYTES = "abcdefghijkl".toByteArray()

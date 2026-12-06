@@ -1,6 +1,5 @@
 package io.github.seijikohara.femto.ui.home
 
-import android.content.ComponentName
 import io.github.seijikohara.femto.data.dock.DockNavId
 import io.github.seijikohara.femto.data.dock.DockStatusId
 import io.github.seijikohara.femto.data.music.MusicCommand
@@ -9,10 +8,6 @@ import io.github.seijikohara.femto.data.places.ReceivedPlace
 import io.github.seijikohara.femto.ui.home.components.AppsBarShortcut
 
 internal sealed interface HomeAction {
-    data class LaunchApp(
-        val componentName: ComponentName,
-    ) : HomeAction
-
     data object OpenAppDrawer : HomeAction
 
     /**
@@ -23,7 +18,7 @@ internal sealed interface HomeAction {
 
     /**
      * The dock's Navigation button: open the destination panel. Handled at the
-     * dashboard overlay layer (DashboardContent intercepts it, as it does
+     * dashboard overlay layer (DashboardScaffold intercepts it, as it does
      * [OpenAppDrawer]); a no-op if it ever reaches the ViewModel.
      */
     data object OpenDestinations : HomeAction
@@ -136,12 +131,6 @@ internal sealed interface HomeAction {
 
     /** The route choice card's close button: the card goes, and the route chosen stays. */
     data object CloseRouteChoice : HomeAction
-
-    /** The dock's long-press menu: swap a nav button one step within the visible order. */
-    data class MoveDockNav(
-        val id: DockNavId,
-        val direction: Int,
-    ) : HomeAction
 
     /**
      * The dock's edit-mode drag-reorder commit: the new full nav order (hidden

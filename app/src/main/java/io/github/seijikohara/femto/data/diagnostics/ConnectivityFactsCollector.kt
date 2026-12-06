@@ -1,16 +1,20 @@
 package io.github.seijikohara.femto.data.diagnostics
 
-import android.annotation.SuppressLint
+import android.Manifest
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiInfo
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
-import io.github.seijikohara.femto.data.common.hasBluetoothConnectPermission
+import io.github.seijikohara.femto.data.weather.WeatherAttempt
+import io.github.seijikohara.femto.data.weather.WeatherAttempts
+import io.github.seijikohara.femto.data.weather.WeatherOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -26,6 +30,34 @@ private fun NetworkCapabilities.transportLabels(): List<String> =
         "Ethernet".takeIf { hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) },
         "Bluetooth".takeIf { hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) },
     )
+
+/**
+ * The last weather refresh as the `Weather` fact: why the weather card is empty when it is, and when the refresh ran.
+ * Names no place and no URL, so a pasted report carries neither. A refusal, a throttle and a failure are warnings.
+ * Pure so the wording and health are pinned by JVM tests.
+ */
+internal fun weatherFact(attempt: WeatherAttempt?): DiagnosticFact =
+    DiagnosticFact(
+        "Weather",
+        attempt?.let { (outcome, atMs) ->
+            "${outcome.label} (last refresh ${formatEpochMillis(atMs)})".let { value ->
+                when (outcome) {
+                    WeatherOutcome.NoFix, WeatherOutcome.Fetched -> FactValue.Text(value)
+                    is WeatherOutcome.NoForecast -> FactValue.Status(value, FactHealth.WARNING)
+                }
+            }
+        } ?: FactValue.Text("no refresh since the launcher started"),
+    )
+
+private val WeatherOutcome.label: String
+    get() =
+        when (this) {
+            WeatherOutcome.NoFix -> "waiting for a location fix"
+            WeatherOutcome.Fetched -> "fetched"
+            is WeatherOutcome.Refused -> "refused: HTTP $httpCode"
+            WeatherOutcome.Throttled -> "throttled by the service"
+            is WeatherOutcome.Failed -> "failed: $cause"
+        }
 
 /** Collects the NETWORK diagnostics section. */
 internal class ConnectivityFactsCollector(
@@ -52,6 +84,7 @@ internal class ConnectivityFactsCollector(
                     add(airplaneModeFact())
                     add(dataSaverFact(connectivityManager))
                     add(bluetoothFact())
+                    add(weatherFact(WeatherAttempts.latestOrNull()))
                 },
             )
         }
@@ -142,9 +175,12 @@ internal class ConnectivityFactsCollector(
         return DiagnosticFact("Data saver", FactValue.Status(value, if (enabled) FactHealth.WARNING else FactHealth.OK))
     }
 
-    @SuppressLint("MissingPermission") // Permission is checked via hasBluetoothConnectPermission().
+    // Inline, not hasBluetoothConnectPermission(): Lint's MissingPermission only
+    // sees a checkSelfPermission in the same function.
     private fun bluetoothFact(): DiagnosticFact {
-        if (!context.hasBluetoothConnectPermission()) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
             return DiagnosticFact("Bluetooth", FactValue.Text("BLUETOOTH_CONNECT denied"))
         }
         val adapter = context.getSystemService<BluetoothManager>()?.adapter

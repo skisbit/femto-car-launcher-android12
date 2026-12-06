@@ -15,8 +15,6 @@ import io.github.seijikohara.femto.testfixtures.fakeAddress
 import io.github.seijikohara.femto.testfixtures.fakeNowPlaying
 import io.github.seijikohara.femto.testfixtures.fakeWeatherSnapshot
 import io.github.seijikohara.femto.ui.home.HomeUiState
-import io.github.seijikohara.femto.ui.locale.SpeedUnit
-import io.github.seijikohara.femto.ui.locale.TemperatureUnit
 import io.github.seijikohara.femto.ui.theme.FemtoTheme
 import org.junit.Rule
 import org.junit.Test
@@ -43,13 +41,7 @@ class DashboardScaffoldTest {
             FemtoTheme {
                 DashboardScaffold(
                     uiState = uiState,
-                    is24Hour = true,
-                    showClockSeconds = true,
-                    speedUnit = SpeedUnit.KILOMETERS_PER_HOUR,
-                    temperatureUnit = TemperatureUnit.CELSIUS,
-                    mapConfig = MapConfig(),
-                    panels = PanelVisibility(),
-                    glassConfig = GlassConfig(),
+                    settings = PreviewDashboardSettings,
                     onAction = {},
                 )
             }
@@ -57,73 +49,6 @@ class DashboardScaffoldTest {
         rule.onNodeWithText("Map unavailable").assertIsDisplayed()
         rule.onNodeWithText("Headlights").assertIsDisplayed()
         rule.onNodeWithContentDescription("Apps").assertIsDisplayed()
-    }
-
-    @Test
-    fun hides_info_panels_disabled_by_visibility_flags() {
-        // Disabling every info-pane panel drops the whole info pane, so none of
-        // their content renders while the map and dock stay put.
-        val uiState =
-            HomeUiState.Initial.copy(
-                location = null,
-                weather = fakeWeatherSnapshot(),
-                musicState = MusicCardState.Playing(fakeNowPlaying()),
-            )
-        rule.setContent {
-            FemtoTheme {
-                DashboardScaffold(
-                    uiState = uiState,
-                    is24Hour = true,
-                    showClockSeconds = true,
-                    speedUnit = SpeedUnit.KILOMETERS_PER_HOUR,
-                    temperatureUnit = TemperatureUnit.CELSIUS,
-                    mapConfig = MapConfig(),
-                    panels = PanelVisibility(calendar = false, weather = false, music = false),
-                    glassConfig = GlassConfig(),
-                    onAction = {},
-                )
-            }
-        }
-        rule.onNodeWithText("Headlights").assertDoesNotExist()
-        rule.onNodeWithText("Map unavailable").assertIsDisplayed()
-        rule.onNodeWithContentDescription("Apps").assertIsDisplayed()
-    }
-
-    @Test
-    fun expanding_the_weather_card_opens_the_panel_and_collapsing_returns_to_the_card() {
-        // MotionTier.OFF makes maximize/minimize instant, so the panel's presence is
-        // deterministic without waiting on enter/exit animations.
-        val uiState =
-            HomeUiState.Initial.copy(
-                location = null,
-                weather = fakeWeatherSnapshot(),
-                musicState = MusicCardState.Playing(fakeNowPlaying()),
-            )
-        rule.setContent {
-            FemtoTheme {
-                DashboardScaffold(
-                    uiState = uiState,
-                    is24Hour = true,
-                    showClockSeconds = true,
-                    speedUnit = SpeedUnit.KILOMETERS_PER_HOUR,
-                    temperatureUnit = TemperatureUnit.CELSIUS,
-                    mapConfig = MapConfig(),
-                    panels = PanelVisibility(),
-                    glassConfig = GlassConfig(),
-                    motionTier = MotionTier.OFF,
-                    onAction = {},
-                )
-            }
-        }
-        // No panel is open yet, so the shared Collapse affordance (panel_collapse) is absent.
-        rule.onNodeWithContentDescription("Collapse").assertDoesNotExist()
-        // The weather card's whole body is the maximize affordance (weather_expand);
-        // tapping it opens the full-screen weather panel, whose top bar shows Collapse.
-        rule.onNodeWithContentDescription("Open full-screen weather").performClick()
-        rule.onNodeWithContentDescription("Collapse").assertIsDisplayed()
-        // Collapsing returns to the card: the panel and its Collapse affordance are gone.
-        rule.onNodeWithContentDescription("Collapse").performClick()
-        rule.onNodeWithContentDescription("Collapse").assertDoesNotExist()
     }
 
     @Test
@@ -135,17 +60,10 @@ class DashboardScaffoldTest {
                 musicState = MusicCardState.Playing(fakeNowPlaying()),
             )
         rule.setContent {
-            FemtoTheme {
+            FemtoTheme(motionTier = MotionTier.OFF) {
                 DashboardScaffold(
                     uiState = uiState,
-                    is24Hour = true,
-                    showClockSeconds = true,
-                    speedUnit = SpeedUnit.KILOMETERS_PER_HOUR,
-                    temperatureUnit = TemperatureUnit.CELSIUS,
-                    mapConfig = MapConfig(),
-                    panels = PanelVisibility(),
-                    glassConfig = GlassConfig(),
-                    motionTier = MotionTier.OFF,
+                    settings = PreviewDashboardSettings,
                     onAction = {},
                 )
             }

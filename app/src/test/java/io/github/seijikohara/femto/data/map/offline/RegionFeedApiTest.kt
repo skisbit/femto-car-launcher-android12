@@ -1,15 +1,15 @@
 package io.github.seijikohara.femto.data.map.offline
 
+import io.github.seijikohara.femto.data.common.HttpClients
 import io.github.seijikohara.femto.data.common.download.ProbeResult
 import io.github.seijikohara.femto.data.common.download.RemoteFile
-import io.github.seijikohara.femto.data.common.download.downloadHttpClient
+import io.github.seijikohara.femto.testfixtures.TEST_USER_AGENT
+import io.github.seijikohara.femto.testfixtures.loopbackUrl
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
 import okio.Buffer
-import org.junit.After
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -22,17 +22,8 @@ class RegionFeedApiTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private lateinit var server: MockWebServer
-
-    @Before
-    fun setUp() {
-        server = MockWebServer().apply { start() }
-    }
-
-    @After
-    fun tearDown() {
-        server.shutdown()
-    }
+    @get:Rule
+    val server = MockWebServer()
 
     @Test
     fun `the index and the region files go to the region host and name the app`() =
@@ -41,13 +32,13 @@ class RegionFeedApiTest {
             server.enqueue(MockResponse().setBody("{}"))
             val api = newApi()
 
-            val probe = api.probe(server.url("/europe/monaco-shortbread-1.0.mbtiles").toString())
+            val probe = api.probe(server.loopbackUrl("/europe/monaco-shortbread-1.0.mbtiles"))
             api.index(indexTarget(), etag = null)
 
             assertEquals(ProbeResult.Found(RemoteFile(10, etag = null, lastModifiedEpochMs = null)), probe)
             val requests = List(2) { server.takeRequest() }
             assertEquals(listOf("HEAD", "GET"), requests.map { it.method })
-            assertEquals(List(2) { USER_AGENT }, requests.map { it.getHeader("User-Agent") })
+            assertEquals(List(2) { TEST_USER_AGENT }, requests.map { it.getHeader("User-Agent") })
         }
 
     @Test
@@ -180,11 +171,11 @@ class RegionFeedApiTest {
             assertEquals("old", target.readText())
         }
 
-    private fun newApi(indexUrl: String = server.url("/index-v1.json").toString()): RegionFeedApi =
+    private fun newApi(indexUrl: String = server.loopbackUrl("/index-v1.json")): RegionFeedApi =
         RegionFeedApi(
-            client = downloadHttpClient(),
-            userAgent = USER_AGENT,
-            hostPrefix = server.url("/").toString(),
+            client = HttpClients.download,
+            userAgent = TEST_USER_AGENT,
+            hostPrefix = server.loopbackUrl("/"),
             indexUrl = indexUrl,
         )
 
@@ -197,7 +188,6 @@ class RegionFeedApiTest {
         }
 
     private companion object {
-        const val USER_AGENT = "FemtoCarLauncher/test (+https://example.test)"
         const val OTHER_HOST = "https://elsewhere.test"
 
         // A character outside tab and 0x20–0x7e: OkHttp throws on it in a request header.
