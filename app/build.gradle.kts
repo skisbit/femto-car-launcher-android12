@@ -125,8 +125,9 @@ android {
     namespace = "io.github.seijikohara.femto"
     // The compile target is the floor the Compose libraries the BOM resolves
     // declare; a lower one fails the AAR metadata check. minSdk stays 33
-    // (Android 13) and targetSdk stays 36 — only the compile target advances,
-    // not the supported-device floor or the runtime opt-in.
+    // (Android 13). targetSdk stays 36: the app is distributed outside the
+    // stores, so no store deadline forces 37, and raising it needs a device
+    // pass against the API 37 behavior changes.
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
@@ -307,6 +308,19 @@ android {
         // dominated CI lint time (~63s combined, vs ~1s for the main sources); test-code
         // lint findings carry little value since tests are not shipped.
         ignoreTestSources = true
+        warningsAsErrors = true
+        // Reported, never failing: the named exceptions in AGENTS.md#no-suppress.
+        // NewerVersionAvailable runs although nothing enables it, looking up every
+        // catalog library online; failing on it would turn every PR red on any
+        // upstream release, and keeping versions current is the dependency updates' job.
+        informational += setOf("OldTargetApi", "AndroidGradlePluginVersion", "NewerVersionAvailable")
+    }
+}
+
+// Every compilation of :app, main and test alike: a warning is fixed at its source (AGENTS.md#no-suppress).
+kotlin {
+    compilerOptions {
+        allWarningsAsErrors = true
     }
 }
 
@@ -386,6 +400,15 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.kotlin.test)
+
+    constraints {
+        // A floor, not a dependency: media3 brings in Guava, and the release it asks for is inside
+        // GHSA-xxph-c9ww-hj94. The app never deserializes Guava collections, the advisory's path, but the
+        // raise is cheap and clears the alert. Drop it once media3 asks for a fixed release on its own.
+        implementation(libs.guava) {
+            because("GHSA-xxph-c9ww-hj94: media3 brings in an affected Guava release")
+        }
+    }
 }
 
 // The dashboard screenshot catalog for the project website (docs/): every
