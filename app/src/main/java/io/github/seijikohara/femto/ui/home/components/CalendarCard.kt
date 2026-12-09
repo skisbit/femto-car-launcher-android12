@@ -2,6 +2,7 @@ package io.github.seijikohara.femto.ui.home.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +21,8 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -46,13 +49,18 @@ import io.github.seijikohara.femto.ui.theme.eyebrowTight
 import io.github.seijikohara.femto.ui.theme.glanceBody
 import io.github.seijikohara.femto.ui.theme.glanceCaption
 import io.github.seijikohara.femto.ui.theme.glanceMetric
+import io.github.seijikohara.femto.ui.theme.rememberFirstFittingText
 import io.github.seijikohara.femto.ui.theme.singleLineBox
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.Locale
 
 // The card's surface, whatever its state: the layout tests measure what the
 // state dissolve's layer hands the content against it.
 internal const val CALENDAR_CARD_TAG = "calendar-card"
+
+// The head's month label, whichever form of it the slot has room for.
+internal const val CALENDAR_MONTH_TAG = "calendar-month"
 
 /**
  * Calendar card:
@@ -202,6 +210,7 @@ private fun CalendarContent(
     visibleDays.forEach { day ->
         DayRow(
             day = day,
+            locale = snapshot.locale,
             isToday = day.date == snapshot.today,
             is24Hour = is24Hour,
             showColorBars = snapshot.multipleCalendarsVisible,
@@ -209,26 +218,36 @@ private fun CalendarContent(
     }
 }
 
-// The head's displayed identity: the big day number, weekday, and month label —
-// the fields [Head] renders. Carries all three (rather than the bare date) so the
-// crossfade's outgoing frame renders a fully-consistent old head while the incoming
-// one renders the new; equality on this drives the head fade.
+// The head's displayed identity: the big day number, weekday, and the month label's
+// forms — the fields [Head] renders. Carries all of them (rather than the bare date)
+// so the crossfade's outgoing frame renders a fully-consistent old head while the
+// incoming one renders the new; equality on this drives the head fade.
 private data class CalendarHead(
     val day: Int,
     val weekday: String,
-    val month: String,
+    // Longest first: the full month and year, the abbreviated month and year, the
+    // abbreviated month alone. The head shows the first one its slot has room for.
+    val monthForms: List<String>,
+    // The full month and year as written, which a screen reader speaks whatever form
+    // the slot shows.
+    val monthSpoken: String,
 )
 
 // Fades only the head on a date change, keyed on its own displayed identity so
 // an agenda-only refresh (same day number / weekday / month) never re-fires it.
 @Composable
-private fun FadingHead(snapshot: CalendarSnapshot) =
+private fun FadingHead(snapshot: CalendarSnapshot) {
+    // The forms come from the snapshot, built with one locale, and take that locale's capitals, so a label never
+    // mixes languages.
+    val monthForms =
+        remember(snapshot.monthLabels, snapshot.locale) { snapshot.monthLabels.map { it.uppercase(snapshot.locale) } }
     Motion.ContentCrossfade(
-        targetState = CalendarHead(snapshot.today.dayOfMonth, snapshot.weekday, snapshot.monthLabel),
+        targetState = CalendarHead(snapshot.today.dayOfMonth, snapshot.weekday, monthForms, snapshot.monthLabel),
         label = "calendarHead",
     ) { head ->
         Head(head)
     }
+}
 
 @Composable
 private fun Head(head: CalendarHead) =
@@ -267,17 +286,39 @@ private fun Head(head: CalendarHead) =
                 color = MaterialTheme.colorScheme.onSurface,
                 minFontSize = FemtoDimens.GlanceTextSize,
             )
-            Text(
-                text = head.month.uppercase(),
-                // Tight leading, so the month packs directly under the weekday inside
-                // the digit band instead of adding a padded line box below it.
-                style = MaterialTheme.typography.eyebrowTight(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            MonthLabel(head.monthForms, head.monthSpoken)
         }
     }
+
+// The month and year in the first form that fits the column beside the day numeral
+// once shrunk to the glance floor. A two-digit day leaves the column about 60 dp on
+// the narrow head units, too little for a long month and year ("DECEMBER 2026") at
+// any size the floor allows, so the label gives way to the abbreviated month and
+// year, then to the abbreviated month alone, before it would ellipsize.
+@Composable
+private fun MonthLabel(
+    forms: List<String>,
+    spoken: String,
+) {
+    // Tight leading, so the month packs directly under the weekday inside the digit
+    // band instead of adding a padded line box below it.
+    val style = MaterialTheme.typography.eyebrowTight()
+    BoxWithConstraints {
+        val shown = rememberFirstFittingText(forms, style, constraints.maxWidth, FemtoDimens.GlanceTextSize)
+        // A screen reader is given the full label as written, whichever form is drawn: an abbreviated form drops the
+        // year or the month's name, and the drawn uppercase ("DECEMBER 2026") may be spelled out letter by letter.
+        // It replaces the node's text rather than adding a content description: a merged card (the head is read
+        // with its day and weekday as one item) speaks a content description instead of the text beside it, which
+        // would lose the day and weekday.
+        FitText(
+            text = shown,
+            style = style,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            minFontSize = FemtoDimens.GlanceTextSize,
+            modifier = Modifier.testTag(CALENDAR_MONTH_TAG).semantics { text = AnnotatedString(spoken) },
+        )
+    }
+}
 
 // One leading for the agenda's dense lines, the gutter's day numeral and each
 // event time, so the two keep one rhythm down the card.
@@ -289,6 +330,7 @@ private val AgendaLineHeight = 18.sp
 @Composable
 private fun DayRow(
     day: DayCell,
+    locale: Locale,
     isToday: Boolean,
     is24Hour: Boolean,
     showColorBars: Boolean,
@@ -316,7 +358,7 @@ private fun DayRow(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
-        DayGutterWeekday(day = day, isToday = isToday)
+        DayGutterWeekday(day = day, locale = locale, isToday = isToday)
         Text(
             text = "${day.date.dayOfMonth}",
             style = MaterialTheme.typography.glanceMetric(lineHeight = AgendaLineHeight),
@@ -416,6 +458,7 @@ private fun CenteredHint(text: String) =
 internal val PreviewCalendarSnapshot =
     CalendarSnapshot(
         today = LocalDate.of(2026, 3, 30),
+        locale = Locale.ENGLISH,
         // The longest common English weekday / month exercise the head's
         // FitText fit-to-width on the narrow card.
         weekday = "Wednesday",
